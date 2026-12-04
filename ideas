@@ -1,1 +1,8 @@
-to collect ideas
+First draft:
+* off-the-shelf object detector
+* image segmentation for parting the animal from the background
+* anatomic model to check for existing dog or cat based on sceleton (with head, paws, tail, .. )
+* if inconclusive about existence of dog/cat, split the image to smaller images and run recognition again
+* CNN for the breed recognition
+
+
