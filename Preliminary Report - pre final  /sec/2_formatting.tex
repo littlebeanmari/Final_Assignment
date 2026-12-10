@@ -1,0 +1,214 @@
+
+%-------------------------------------------------------------------------
+\section{Related work}
+\label{sec:formatting}
+
+%-------------------------------------------------------------------------
+
+\subsection{Fine-grained recognition and transfer}
+
+Fine-grained recognition commonly uses fine-tuning ImageNet-pretrained backbones such as ResNet \cite{He16}, ConvNeXt \cite{ZhuangLiu22} or ViT \cite{Dosovitskiy21} (survey: \cite{Wei22}). These models already recognise general visual features, which can be adapted. Alternatively, self-supervised DINOv2 \cite{Oquab24} extracts features without further training. These can then be used for simple linear or k-NN classifiers, attractive for small per-class data.
+
+%-------------------------------------------------------------------------
+\subsection{Detection}
+
+Faster R-CNN \cite{Ren15}, YOLO \cite{Redmon16} and DETR \cite{Carion20} pretrained on COCO already contain "cat" and "dog". Therefore, they can localise animals without fine-tuning. The suitability depends on processing speed on a CPU or their ability to detect small animals.
+
+%-------------------------------------------------------------------------
+\subsection{Open-set rejection}
+
+Identifying and rejecting unknown inputs is open-set recognition\cite{Scheirer13}. For the maximum softmax probability \cite{Hendrycks17}, we will set a threshold for predictions with a confidence score. Other possibilities are using an energy score to estimate the belonging to one of the known classes \cite{WeitangLiu20} or an explicit reject class trained on images outside the target classes.
+
+%-------------------------------------------------------------------------
+\subsection{Training from scratch}
+
+Few images per breed risk overfitting, meaning that the model learns the training images too well but performs poorly on new images. Residual networks \cite{He16} ease optimisation, and RandAugment \cite{Cubuk20} increase the variety of training images and can improve generalisation.
+
+%-------------------------------------------------------------------------
+
+\subsection{Explainability}
+Finally, we will investigate which parts of an image influence the model's predictions. Methods such as Grad-CAM \cite{Selvaraju17} and occlusion sensitivity \cite{Zeiler14} can help visualise the importance of image regions. This allows us to evaluate whether the models focus on relevant animal features or rely on the background information like grass or furniture.
+
+%-------------------------------------------------------------------------
+\section{Data}
+\label{sec:formatting}
+
+%-------------------------------------------------------------------------
+\subsection{Provided validation set}
+
+Of the 143 labelled images provided, 40 belong to the reject class and 103 cover the 20 target breeds. The image widths range from 400 to 4000 pixelsmaking downscaling necessary to meet the 5-seconds time limit from the assignment. On visual inspection, the reject images contain other animals as well as objects, but none of them show a cat or a dog. Challenging about the images is, for example, the animal might be tiny in a landscape or other mammals might be present in the picture. One of the images displays a recreation of a dog’s skeleton. Additionally, there are pairs of duplicate images with different resolutions.
+
+%-------------------------------------------------------------------------
+\subsection{Training data sources}
+
+To train our system we will use external data sets. The Oxford-IIIT Pet dataset \cite{Parkhi12} with 7,349 images contains all ten cat breeds and five of the dog breeds: Beagle, Pug, Boxer, Shiba Inu, Samoyed.
+The other five breeds (Golden Retriever, German Shepards, Siberian Husky, Dalmatian and Rottweiler) are contained in the 20,580 images in the Standford Dogs dataset \cite{Khosla11}. Both sets provide a wide variety of different backgrounds and poses. The training set of the COCO data set \cite{Microsoft15} contains 118.287 images of non-target objects with different perspectives and backgrounds.
+
+\subsection{Training set preparation}
+To create a balanced training set, we will combine the three already mentioned sets. Every image will be selected randomly using a fixed seed to ensure reproducability. The amount $x$ of pictures per target breed will be the same for all of them. To increase data variety, we will augment the images, e.g. adding a gaussian blur, flipping horizontally or adding additional elements. To train the system for the reject class, we will also include non-target cats and dogs, as well as non-living object pictures, we will also add images gathered from the training set of the COCO dataset. The amount of images for the training images for the reject class will be approximately $3x$. The same augmentation methods will be applied to all images.
+\newline
+Finally, the combined dataset will be divided into training and development set. The development set will be used to select model parameters and rejection thresholds, while the provided validation set will be reserved for final evaluation.
+
+%------------------------------------------------------------------------------
+
+
+\section{Planned approach}
+\label{sec:formatting}
+
+%-------------------------------------------------------------------------
+
+\begin{figure}[t]
+  \centering
+  %\fbox{\rule{0pt}{2in} \rule{0.9\linewidth}{0pt}}
+  %\includegraphics[width=0.8\linewidth]{name.jpg}
+	\begin{tikzpicture}
+	\node (image) at (0,0) [draw, terminal,
+		minimum width=2cm,
+		minimum height=0.5cm] {Image};
+	\node (detector) at (0,-2) [draw, decision,
+		minimum width=2cm,
+		minimum height=0.5cm] {Detector};
+	\node (classifier) at (0,-4) [draw, process,
+		minimum width=2cm,
+		minimum height=0.5cm] {Breed Classifier};
+	\node (gate) at (0,-6) [draw, decision,
+		minimum width=2cm,
+		minimum height=0.5cm] {Confidence gate};
+	\node (classyes) at (-2,-7) [draw, process, align=left,
+		minimum width=2cm,
+		minimum height=0.5cm] {Class 0-19};
+	\node (classno) at (2,-7) [draw, process, align=right,
+		minimum width=2cm,
+		minimum height=0.5cm] {Class 20 (-1)};
+		
+	\draw[->] (image) -- (detector);
+	\draw[->] (detector) -- node[left] {Recognised} (classifier);
+		\draw[->] (detector) -| node[above] {Not recognised} (classno);
+	\draw[->] (classifier) -- (gate);
+	\draw[->] (gate) -| node[above] {Identified $\;$} (classyes);
+	\draw[->] (gate) -| node[above] {Rejected} (classno);
+	\end{tikzpicture}	
+   \caption{Planned pipeline}
+   \label{fig:pipeline}
+\end{figure}
+
+%-------------------------------------------------------------------------
+\subsection{Pipeline and detector}
+One approach will be modelled on the pipeline shown in \cref{fig:pipeline}. The input of an image is downscaled. A pre-trained detector then identifies cats and dogs and marks the corresponding boxes. If multiple animals are detected, the largest box is selected and passed onto the next stage, the Breed Classifier. It predicts the breed based on the target classes. A confidence threshold is then used to determine whether the prediction is sufficiently reliable. In case of being below the threshold, the system will return $-1$ and therefore reject. If no cat or dog is detected by the detector, the system will also reject.
+\newline 
+Possible detectors are Faster R-CNN or YOLO. Due to the time limit, YOLO is a promising candidate, because it uses a one-stage architecture and is therefore generally faster. Both detectors will initially be used without fine-tuning.
+\newline
+Though, it might be interesting to explore a different approach by defining a dog and a cat model incorporating the anatomical features such as joints and possible angles, bones and body proportions \cite{Lauer22}. Image segmentation could identify the animal's silhouette and separate it from the rest. However, this approach requires additional training data and a different pipeline. We will consider this an alternative, depending on the available time.
+
+%-------------------------------------------------------------------------
+
+\subsection{Baseline and Main Classifier}
+
+A small ResNet-style network like ResNet-18 will be the baseline. It will be randomly initialised at \textcolor{red}{128-244 pixels} input and trained from scratch. We will investigate optimisers like SGD or AdamW, label smoothing, RandAugment, and select epochs on the dev split. Since the problem at hand is a 21-way problem, we will use a 21-way classifier with an explicit reject class.
+As main classifier, we will investigate pre-trained models such as ResNet-50, ConvNeXt and DINOv2. By adapting them to our 20 target classes, we aim to achieve better classification performance while reducing training time.
+%-------------------------------------------------------------------------
+
+\subsection{Rejection strategies and Explainability}
+
+We will compare detector-only rejection, a maximum-softmax threshold, an energy score threshold and an explicit reject class. Threshholds are tuned in the dev split, including reject images, to maximise macro-F1 over all 21 classes. Grad-CAM and occlusion sensitivity will be applied to the baseline and main model to investigate whether predictions rely on animal features or background cues.
+
+%-------------------------------------------------------------------------
+
+
+%-------------------------------------------------------------------------
+
+
+
+%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\begin{comment}
+For the benefit of author(s) and readers, please use the
+{\small\begin{verbatim}
+  \cref{...}
+\end{verbatim}}  command for cross-referencing to figures, tables, equations, or sections.
+This will automatically insert the appropriate label alongside the cross-reference as in this example:
+\begin{quotation}
+  To see how our method outperforms previous work, please see \cref{fig:onecol} and \cref{tab:example}.
+  It is also possible to refer to multiple targets as once, \eg~to \cref{fig:onecol,fig:short-a}.
+  You may also return to \cref{sec:formatting} or look at \cref{eq:also-important}.
+\end{quotation}
+If you do not wish to abbreviate the label, for example at the beginning of the sentence, you can use the
+{\small\begin{verbatim}
+  \Cref{...}
+\end{verbatim}}
+command. Here is an example:
+\begin{quotation}
+  \Cref{fig:onecol} is also quite important.
+\end{quotation}
+
+
+%-------------------------------------------------------------------------
+\subsection{References}
+
+List and number all bibliographical references in 9-point Times, single-spaced, at the end of your paper.
+When referenced in the text, enclose the citation number in square brackets, for
+example~\cite{Authors14}.
+Where appropriate, include page numbers and the name(s) of editors of referenced books.
+When you cite multiple papers at once, please make sure that you cite them in numerical order like this \cite{Alpher02,Alpher03,Alpher05,Authors14b,Authors14}.
+If you use the template as advised, this will be taken care of automatically.
+
+\begin{table}
+  \centering
+  \begin{tabular}{@{}lc@{}}
+    \toprule
+    Method & Frobnability \\
+    \midrule
+    Theirs & Frumpy \\
+    Yours & Frobbly \\
+    Ours & Makes one's heart Frob\\
+    \bottomrule
+  \end{tabular}
+  \caption{Results.   Ours is better.}
+  \label{tab:example}
+\end{table}
+
+%-------------------------------------------------------------------------
+
+
+\subsection{Illustrations, graphs, and photographs}
+
+All graphics should be centered.
+In \LaTeX, avoid using the \texttt{center} environment for this purpose, as this adds potentially unwanted whitespace.
+Instead use
+{\small\begin{verbatim}
+  \centering
+\end{verbatim}}
+at the beginning of your figure.
+Please ensure that any point you wish to make is resolvable in a printed copy of the paper.
+Resize fonts in figures to match the font in the body text, and choose line widths that render effectively in print.
+Readers (and reviewers), even of an electronic copy, may choose to print your paper in order to read it.
+You cannot insist that they do otherwise, and therefore must not assume that they can zoom in to see tiny details on a graphic.
+
+When placing figures in \LaTeX, it's almost always best to use \verb+\includegraphics+, and to specify the figure width as a multiple of the line width as in the example below
+{\small\begin{verbatim}
+   \usepackage{graphicx} ...
+   \includegraphics[width=0.8\linewidth]
+                   {myfile.pdf}
+\end{verbatim}
+}
+
+
+For the benefit of author(s) and readers, please use the
+{\small\begin{verbatim}
+  \cref{...}
+\end{verbatim}}  command for cross-referencing to figures, tables, equations, or sections.
+This will automatically insert the appropriate label alongside the cross-reference as in this example:
+\begin{quotation}
+  To see how our method outperforms previous work, please see \cref{fig:onecol} and \cref{tab:example}.
+  It is also possible to refer to multiple targets as once, \eg~to \cref{fig:onecol,fig:short-a}.
+  You may also return to \cref{sec:formatting} or look at \cref{eq:also-important}.
+\end{quotation}
+If you do not wish to abbreviate the label, for example at the beginning of the sentence, you can use the
+{\small\begin{verbatim}
+  \Cref{...}
+\end{verbatim}}
+command. Here is an example:
+\begin{quotation}
+  \Cref{fig:onecol} is also quite important.
+\end{quotation}
+\end{comment}
